@@ -34,3 +34,19 @@ class GrantProvider(BaseModel):
 
     def __str__(self):
         return self.abbreviation
+
+# Research projects and their funding providers.
+class Project(BaseModel):
+    abbreviation = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=255)
+    grant_provider = models.ForeignKey(
+        GrantProvider,
+        on_delete=models.PROTECT,
+        related_name="projects",
+    )
+    code = models.CharField(max_length=100, unique=True)
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    def __str__(self):
+        return self.name
