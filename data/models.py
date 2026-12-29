@@ -3,6 +3,7 @@ from django.contrib.gis.db import models
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinLengthValidator
 
+
 class BaseModel(models.Model):
     id = models.UUIDField(
         primary_key=True,
