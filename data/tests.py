@@ -1,11 +1,13 @@
 import uuid
+from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import models, IntegrityError, transaction
 from django.test import SimpleTestCase, TestCase
+from django.db.models.deletion import ProtectedError
 
-from .models import BaseModel, GrantProvider
+from .models import BaseModel, GrantProvider, Project
 
 User = get_user_model()
 
@@ -147,3 +149,157 @@ class GrantProviderModelTests(TestCase):
         updated = GrantProvider.objects.get(pk=original_pk)
         self.assertEqual(updated.name, "Nový název poskytovatele")
         self.assertEqual(updated.abbreviation, original_abbreviation)
+
+# Test the Project model's UUID, text representation, field validation, and relationships.
+# Verify that abbreviations and codes are unique, names may repeat, and funding
+# providers cannot be deleted while projects refer to them.
+class ProjectModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.provider = GrantProvider.objects.create(
+            abbreviation="TP-1", name="Testovací poskytovatel 1"
+        )
+        cls.other_provider = GrantProvider.objects.create(
+            abbreviation="TP-2", name="Testovací poskytovatel 2"
+        )
+        cls.project = Project.objects.create(
+            abbreviation="NIVY",
+            name="Obnova říčních niv",
+            grant_provider=cls.provider,
+            code="LIM-001",
+            start_date=date(2025, 1, 1),
+            end_date=date(2027, 12, 31),
+        )
+
+    def make_project(self, **overrides):
+        fields = {
+            "abbreviation": "TŮNĚ",
+            "name": "Výzkum lesních tůní",
+            "grant_provider": self.provider,
+            "code": "LIM-002",
+            "start_date": date(2024, 2, 29),
+            "end_date": date(2026, 6, 30),
+        }
+        fields.update(overrides)
+        return Project(**fields)
+
+    def assert_field_error(self, project, field, code):
+        with self.assertRaises(ValidationError) as error:
+            project.full_clean()
+
+        errors = error.exception.error_dict
+        self.assertEqual(set(errors), {field})
+        self.assertIn(code, [item.code for item in errors[field]])
+
+    def test_primary_key_is_uuid(self):
+        project = self.make_project()
+        self.assertIsInstance(Project._meta.pk, models.UUIDField)
+        self.assertIsInstance(project.pk, uuid.UUID)
+        self.assertEqual(project.pk.version, 4)
+        self.assertNotEqual(project.pk, self.project.pk)
+
+    def test_str_returns_name(self):
+        self.assertEqual(str(self.project), self.project.name)
+
+    def test_project_round_trip(self):
+        project = self.make_project()
+        original_pk = project.pk
+        project.full_clean()
+        project.save()
+
+        saved = Project.objects.get(pk=original_pk)
+        self.assertEqual(saved.abbreviation, "TŮNĚ")
+        self.assertEqual(saved.name, "Výzkum lesních tůní")
+        self.assertEqual(saved.grant_provider, self.provider)
+        self.assertEqual(saved.code, "LIM-002")
+        self.assertEqual(saved.start_date, date(2024, 2, 29))
+        self.assertEqual(saved.end_date, date(2026, 6, 30))
+
+    def test_text_fields_are_required(self):
+        for field in ("abbreviation", "name", "code"):
+            for value, code in (("", "blank"), (None, "null")):
+                with self.subTest(field=field, value=value):
+                    project = self.make_project(**{field: value})
+                    self.assert_field_error(project, field, code)
+
+    def test_text_length_limits(self):
+        for field, limit in (("abbreviation", 32), ("name", 255), ("code", 100)):
+            for length in (1, limit, limit + 1):
+                with self.subTest(field=field, length=length):
+                    value = "Ž" * length
+                    project = self.make_project(**{field: value})
+                    if length > limit:
+                        self.assert_field_error(project, field, "max_length")
+                    else:
+                        project.full_clean()
+
+    def test_project_names_can_repeat(self):
+        project = self.make_project(name=self.project.name)
+        project.full_clean()
+        project.save()
+        self.assertEqual(Project.objects.filter(name=self.project.name).count(), 2)
+
+    def test_duplicate_abbreviation_and_code_fail_validation(self):
+        for field in ("abbreviation", "code"):
+            with self.subTest(field=field):
+                project = self.make_project(
+                    grant_provider=self.other_provider,
+                    **{field: getattr(self.project, field)},
+                )
+                self.assert_field_error(project, field, "unique")
+
+    def test_database_rejects_duplicate_abbreviation_and_code(self):
+        for field in ("abbreviation", "code"):
+            with self.subTest(field=field):
+                project = self.make_project(
+                    grant_provider=self.other_provider,
+                    **{field: getattr(self.project, field)},
+                )
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    project.save()
+
+    def test_dates_are_required(self):
+        for field in ("start_date", "end_date"):
+            with self.subTest(field=field):
+                project = self.make_project(**{field: None})
+                self.assert_field_error(project, field, "null")
+
+    def test_invalid_dates_are_rejected(self):
+        for field in ("start_date", "end_date"):
+            with self.subTest(field=field):
+                project = self.make_project(**{field: "2025-02-29"})
+                self.assert_field_error(project, field, "invalid_date")
+
+    def test_grant_provider_is_required(self):
+        project = self.make_project(grant_provider=None)
+        self.assert_field_error(project, "grant_provider", "null")
+
+    def test_unknown_grant_provider_is_rejected(self):
+        project = self.make_project()
+        project.grant_provider_id = uuid.uuid4()
+        self.assert_field_error(project, "grant_provider", "invalid")
+
+    def test_changing_provider_updates_reverse_relations(self):
+        project = self.make_project()
+        project.save()
+        self.assertCountEqual(self.provider.projects.all(), [self.project, project])
+        self.assertFalse(self.other_provider.projects.exists())
+
+        project.grant_provider = self.other_provider
+        project.full_clean()
+        project.save(update_fields=["grant_provider"])
+
+        self.assertCountEqual(self.provider.projects.all(), [self.project])
+        self.assertCountEqual(self.other_provider.projects.all(), [project])
+
+    def test_provider_with_projects_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError) as error:
+            self.provider.delete()
+        self.assertIn(self.project, error.exception.protected_objects)
+        self.assertTrue(GrantProvider.objects.filter(pk=self.provider.pk).exists())
+        self.assertTrue(Project.objects.filter(pk=self.project.pk).exists())
+
+    def test_deleting_project_preserves_provider(self):
+        self.project.delete()
+        self.assertTrue(GrantProvider.objects.filter(pk=self.provider.pk).exists())
+        self.assertFalse(self.provider.projects.exists())
