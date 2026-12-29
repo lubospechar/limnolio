@@ -50,3 +50,20 @@ class Project(BaseModel):
 
     def __str__(self):
         return self.name
+
+
+# Sampling events linked to research projects.
+class Sampling(BaseModel):
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.PROTECT,
+        related_name="samplings",
+        null=True,
+        blank=True,
+    )
+    sampling_date = models.DateField()
+    reference_code = models.CharField(max_length=32, unique=True)
+    notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return self.reference_code
