@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from .models import User, GrantProvider, Project
+from .models import User, GrantProvider, Project, Sampling
 
 
 @admin.register(User)
@@ -27,3 +27,10 @@ class ProjectAdmin(admin.ModelAdmin):
         "start_date",
         "end_date",
     )
+
+
+@admin.register(Sampling)
+class SamplingAdmin(admin.ModelAdmin):
+    list_display = ("reference_code", "sampling_date", "project")
+    search_fields = ("reference_code",)
+    list_filter = ("project",)
