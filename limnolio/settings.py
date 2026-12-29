@@ -90,7 +90,10 @@ DATABASES = {
         "PASSWORD": config("DB_PASSWORD"),
         "HOST": config("DB_HOST", default="127.0.0.1"),
         "PORT": config("DB_PORT", default="5432"),
-    }
+        "TEST": {
+            "TEMPLATE": config("DB_TEST_TEMPLATE", default=None),
+        },
+    },
 }
 
 
@@ -112,6 +115,8 @@ AUTH_PASSWORD_VALIDATORS = [
         "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
     },
 ]
+
+AUTH_USER_MODEL = "data.User"
 
 
 # Internationalization
