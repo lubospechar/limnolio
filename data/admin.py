@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from .models import User, GrantProvider
+from .models import User, GrantProvider, Project
 
 
 @admin.register(User)
@@ -16,3 +16,14 @@ class CustomUserAdmin(UserAdmin):
 @admin.register(GrantProvider)
 class GrantProviderAdmin(admin.ModelAdmin):
     list_display= ("abbreviation", "name")
+
+@admin.register(Project)
+class ProjectAdmin(admin.ModelAdmin):
+    list_display = (
+        "abbreviation",
+        "name",
+        "grant_provider",
+        "code",
+        "start_date",
+        "end_date",
+    )
