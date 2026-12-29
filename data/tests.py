@@ -9,6 +9,8 @@ from .models import BaseModel
 
 User = get_user_model()
 
+# Verify that BaseModel is abstract and defines a non-editable UUID
+# primary key with uuid.uuid4 as its default generator.
 class BaseModelTests(SimpleTestCase):
     def test_is_abstract(self):
         self.assertTrue(BaseModel._meta.abstract)
@@ -21,6 +23,9 @@ class BaseModelTests(SimpleTestCase):
         self.assertIs(field.default, uuid.uuid4)
         self.assertFalse(field.editable)
 
+# Verify that new users receive a UUID before saving. Check which slug
+# values pass validation, the error codes for invalid values, and whether
+# multiple users can be saved without a slug.
 class UserModelTests(TestCase):
     def test_primary_key_is_uuid(self):
         self.assertIsInstance(User._meta.pk, models.UUIDField)
