@@ -72,3 +72,37 @@ class Sampling(BaseModel):
 
     def __str__(self):
         return self.reference_code
+
+# Classification of water bodies.
+class WaterbodyType(BaseModel):
+    name = models.CharField(max_length=100, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+# Water bodies and their geographical boundaries.
+class Locality(BaseModel):
+    # Original identifier from the source database.
+    original_id = models.PositiveIntegerField(
+        unique=True,
+        null=True,
+        blank=True,
+    )
+    name = models.CharField(max_length=255)
+    waterbody_type = models.ForeignKey(
+        WaterbodyType,
+        on_delete=models.PROTECT,
+        related_name="localities",
+    )
+
+    # Locality boundary in S-JTSK / Krovak East North.
+    boundary = models.PolygonField(
+        srid=5514,
+        null=True,
+        blank=True,
+    )
+    notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return self.name
