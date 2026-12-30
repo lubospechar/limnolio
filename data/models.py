@@ -61,6 +61,11 @@ class Sampling(BaseModel):
         null=True,
         blank=True,
     )
+    participants = models.ManyToManyField(
+        User,
+        related_name="samplings",
+        blank=True,
+    )
     sampling_date = models.DateField()
     reference_code = models.CharField(max_length=32, unique=True)
     notes = models.TextField(blank=True)

@@ -4,6 +4,7 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import models, IntegrityError, transaction
+from django.forms import modelform_factory
 from django.test import SimpleTestCase, TestCase
 from django.db.models.deletion import ProtectedError
 
@@ -308,6 +309,11 @@ class ProjectModelTests(TestCase):
 # Reference codes must be unique even when several samplings occur on the same day.
 # A sampling can be saved without a project, assigned to one, or unlinked later.
 # A project cannot be deleted while any sampling still refers to it.
+#
+# Testy modelu Sampling ověřují UUID, textovou reprezentaci, datum a nepovinné
+# poznámky. Každé vzorkování má jedinečný referenční kód i při shodném datu.
+# Vzorkování lze uložit bez projektu, později ho k projektu přiřadit nebo vazbu
+# zrušit. Projekt nelze smazat, dokud je k němu přiřazené alespoň jedno vzorkování.
 class SamplingModelTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -522,3 +528,133 @@ class SamplingModelTests(TestCase):
         self.sampling.delete()
         self.assertTrue(Project.objects.filter(pk=self.project.pk).exists())
         self.assertFalse(self.project.samplings.exists())
+
+
+# Test the optional many-to-many relationship between samplings and users.
+# Check form input, membership changes, reverse lookups, and deletion of either
+# record without losing unrelated links or records on the other side.
+#
+# Testy ověřují nepovinnou vazbu mezi vzorkováními a účastníky, zadávání přes
+# formulář, změny seznamu účastníků a přístup ke vzorkováním uživatele.
+# Smazání uživatele nebo vzorkování musí zachovat druhou stranu i ostatní vazby.
+class SamplingParticipantTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.first_user = User.objects.create_user(username="jana.novakova")
+        cls.second_user = User.objects.create_user(username="petr.novak")
+        cls.sampling = Sampling.objects.create(
+            sampling_date=date(2024, 3, 1),
+            reference_code="TER/2024/003",
+        )
+        cls.other_sampling = Sampling.objects.create(
+            sampling_date=date(2024, 3, 2),
+            reference_code="TER/2024/004",
+        )
+
+    def test_sampling_can_be_saved_without_participants(self):
+        form_class = modelform_factory(
+            Sampling, fields=["sampling_date", "reference_code", "participants"]
+        )
+        form = form_class(
+            data={"sampling_date": "2024-03-03", "reference_code": "TER/2024/005"}
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        sampling = form.save()
+        self.assertFalse(sampling.participants.exists())
+
+    def test_form_saves_participants_by_uuid(self):
+        form_class = modelform_factory(Sampling, fields=["participants"])
+        form = form_class(
+            instance=self.sampling,
+            data={"participants": [str(self.first_user.pk), str(self.second_user.pk)]},
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+
+        saved = Sampling.objects.get(pk=self.sampling.pk)
+        self.assertCountEqual(
+            saved.participants.all(), [self.first_user, self.second_user]
+        )
+
+    def test_form_rejects_unknown_participant(self):
+        form_class = modelform_factory(Sampling, fields=["participants"])
+        form = form_class(
+            instance=self.sampling,
+            data={"participants": [str(self.first_user.pk), str(uuid.uuid4())]},
+        )
+        self.assertFalse(form.is_valid())
+        self.assertTrue(form.has_error("participants", "invalid_choice"))
+
+    def test_multiple_participants_can_join_one_sampling(self):
+        self.sampling.participants.add(self.first_user, self.second_user)
+
+        self.assertCountEqual(
+            self.sampling.participants.all(), [self.first_user, self.second_user]
+        )
+        self.assertFalse(self.other_sampling.participants.exists())
+
+    def test_user_can_participate_in_multiple_samplings(self):
+        self.sampling.participants.add(self.first_user, self.second_user)
+        self.other_sampling.participants.add(self.first_user)
+
+        self.assertCountEqual(
+            self.first_user.samplings.all(), [self.sampling, self.other_sampling]
+        )
+        self.assertCountEqual(self.second_user.samplings.all(), [self.sampling])
+
+    def test_adding_same_participant_twice_creates_one_link(self):
+        self.sampling.participants.add(self.first_user)
+        self.sampling.participants.add(self.first_user)
+
+        self.assertCountEqual(self.sampling.participants.all(), [self.first_user])
+        self.assertCountEqual(self.first_user.samplings.all(), [self.sampling])
+
+    def test_removing_participant_preserves_other_links(self):
+        self.sampling.participants.add(self.first_user, self.second_user)
+        self.other_sampling.participants.add(self.first_user)
+
+        self.sampling.participants.remove(self.first_user)
+
+        self.assertCountEqual(self.sampling.participants.all(), [self.second_user])
+        self.assertCountEqual(self.first_user.samplings.all(), [self.other_sampling])
+
+    def test_replacing_participants_updates_reverse_relations(self):
+        self.sampling.participants.add(self.first_user)
+        self.sampling.participants.set([self.second_user])
+
+        self.assertCountEqual(self.sampling.participants.all(), [self.second_user])
+        self.assertFalse(self.first_user.samplings.exists())
+        self.assertCountEqual(self.second_user.samplings.all(), [self.sampling])
+
+    def test_clearing_participants_preserves_users_and_sampling(self):
+        self.sampling.participants.add(self.first_user, self.second_user)
+        self.sampling.participants.clear()
+
+        self.assertFalse(self.sampling.participants.exists())
+        self.assertTrue(Sampling.objects.filter(pk=self.sampling.pk).exists())
+        for user in (self.first_user, self.second_user):
+            with self.subTest(user=user):
+                self.assertTrue(User.objects.filter(pk=user.pk).exists())
+                self.assertFalse(user.samplings.exists())
+
+    def test_deleting_user_preserves_samplings_and_other_participants(self):
+        self.sampling.participants.add(self.first_user, self.second_user)
+        self.other_sampling.participants.add(self.first_user)
+
+        self.first_user.delete()
+
+        self.sampling.refresh_from_db()
+        self.other_sampling.refresh_from_db()
+        self.assertCountEqual(self.sampling.participants.all(), [self.second_user])
+        self.assertFalse(self.other_sampling.participants.exists())
+
+    def test_deleting_sampling_preserves_users_and_other_samplings(self):
+        self.sampling.participants.add(self.first_user, self.second_user)
+        self.other_sampling.participants.add(self.first_user)
+
+        self.sampling.delete()
+
+        self.first_user.refresh_from_db()
+        self.second_user.refresh_from_db()
+        self.assertCountEqual(self.first_user.samplings.all(), [self.other_sampling])
+        self.assertFalse(self.second_user.samplings.exists())
