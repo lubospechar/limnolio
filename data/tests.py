@@ -3,12 +3,14 @@ from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import models, IntegrityError, transaction
+from django.contrib.gis.db import models
+from django.db import IntegrityError, transaction
 from django.forms import modelform_factory
 from django.test import SimpleTestCase, TestCase
 from django.db.models.deletion import ProtectedError
+from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 
-from .models import BaseModel, GrantProvider, Project, Sampling
+from .models import BaseModel, GrantProvider, Project, Sampling, WaterbodyType, Locality
 
 User = get_user_model()
 
@@ -658,3 +660,330 @@ class SamplingParticipantTests(TestCase):
         self.second_user.refresh_from_db()
         self.assertCountEqual(self.first_user.samplings.all(), [self.other_sampling])
         self.assertFalse(self.second_user.samplings.exists())
+
+# Test the UUID and string representation of a water body type. Its name must
+# be present, contain at most 100 characters, and be unique. Renaming a type
+# must preserve its identifier.
+#
+# Testy ověřují UUID a textovou reprezentaci typu vodního útvaru. Název je
+# povinný, smí mít nejvýše 100 znaků a musí být jedinečný. Při přejmenování
+# zůstává identifikátor zachován.
+class WaterbodyTypeModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.waterbody_type = WaterbodyType.objects.create(name="Rybník")
+
+    def assert_name_error(self, name, code):
+        with self.assertRaises(ValidationError) as error:
+            WaterbodyType(name=name).full_clean()
+
+        errors = error.exception.error_dict
+        self.assertEqual(set(errors), {"name"})
+        self.assertIn(code, [item.code for item in errors["name"]])
+
+    def test_primary_key_is_uuid(self):
+        waterbody_type = WaterbodyType(name="Tůň")
+        self.assertIsInstance(WaterbodyType._meta.pk, models.UUIDField)
+        self.assertIsInstance(waterbody_type.pk, uuid.UUID)
+        self.assertEqual(waterbody_type.pk.version, 4)
+        self.assertNotEqual(waterbody_type.pk, self.waterbody_type.pk)
+
+    def test_str_returns_name(self):
+        self.assertEqual(str(self.waterbody_type), self.waterbody_type.name)
+
+    def test_name_is_required(self):
+        for value, code in (("", "blank"), (None, "null")):
+            with self.subTest(value=value):
+                self.assert_name_error(value, code)
+
+    def test_valid_name_lengths(self):
+        for length in (1, 100):
+            with self.subTest(length=length):
+                name = "Ř" * length
+                waterbody_type = WaterbodyType(name=name)
+                waterbody_type.full_clean()
+                waterbody_type.save()
+                waterbody_type.refresh_from_db()
+                self.assertEqual(waterbody_type.name, name)
+
+    def test_name_over_100_characters_is_rejected(self):
+        self.assert_name_error("A" * 101, "max_length")
+
+    def test_duplicate_name_fails_validation(self):
+        self.assert_name_error(self.waterbody_type.name, "unique")
+
+    def test_database_rejects_duplicate_name(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            WaterbodyType.objects.create(name=self.waterbody_type.name)
+
+    def test_renaming_preserves_uuid(self):
+        original_pk = self.waterbody_type.pk
+        self.waterbody_type.name = "Průtočný rybník"
+        self.waterbody_type.full_clean()
+        self.waterbody_type.save()
+
+        saved = WaterbodyType.objects.get(pk=original_pk)
+        self.assertEqual(saved.name, "Průtočný rybník")
+        self.assertEqual(str(saved), saved.name)
+
+# Test locality identifiers, names, notes, and the link to a water body type.
+# Names may repeat. The original identifier is optional, but each supplied value
+# must be unique and nonnegative. A type in use cannot be deleted.
+#
+# Testy ověřují identifikátory lokalit, názvy, poznámky a vazbu na typ vodního
+# útvaru. Názvy se mohou opakovat. Původní identifikátor je nepovinný, ale pokud
+# je uveden, musí být jedinečný a nezáporný. Používaný typ nelze smazat.
+class LocalityModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.pond = WaterbodyType.objects.create(name="Rybník")
+        cls.pool = WaterbodyType.objects.create(name="Tůň")
+        cls.locality = Locality.objects.create(
+            original_id=101,
+            name="Horní rybník",
+            waterbody_type=cls.pond,
+        )
+
+    def make_locality(self, **overrides):
+        fields = {"name": "Dolní rybník", "waterbody_type": self.pond}
+        fields.update(overrides)
+        return Locality(**fields)
+
+    def assert_field_error(self, locality, field, code):
+        with self.assertRaises(ValidationError) as error:
+            locality.full_clean()
+
+        errors = error.exception.error_dict
+        self.assertEqual(set(errors), {field})
+        self.assertIn(code, [item.code for item in errors[field]])
+
+    def test_primary_key_is_uuid(self):
+        locality = self.make_locality()
+        self.assertIsInstance(Locality._meta.pk, models.UUIDField)
+        self.assertIsInstance(locality.pk, uuid.UUID)
+        self.assertEqual(locality.pk.version, 4)
+        self.assertNotEqual(locality.pk, self.locality.pk)
+
+    def test_str_returns_name(self):
+        self.assertEqual(str(self.locality), self.locality.name)
+
+    def test_only_name_and_waterbody_type_are_required(self):
+        locality = self.make_locality()
+        original_pk = locality.pk
+        locality.full_clean()
+        locality.save()
+
+        saved = Locality.objects.get(pk=original_pk)
+        self.assertEqual(saved.name, "Dolní rybník")
+        self.assertEqual(saved.waterbody_type, self.pond)
+        self.assertIsNone(saved.original_id)
+        self.assertIsNone(saved.boundary)
+        self.assertEqual(saved.notes, "")
+
+    def test_optional_form_fields(self):
+        for field in ("original_id", "boundary", "notes"):
+            with self.subTest(field=field):
+                form_field = Locality._meta.get_field(field).formfield()
+                self.assertFalse(form_field.required)
+
+    def test_name_is_required(self):
+        for value, code in (("", "blank"), (None, "null")):
+            with self.subTest(value=value):
+                self.assert_field_error(self.make_locality(name=value), "name", code)
+
+    def test_name_length_limits(self):
+        for length in (1, 255):
+            with self.subTest(length=length):
+                name = "Ž" * length
+                locality = self.make_locality(name=name)
+                locality.full_clean()
+                locality.save()
+                locality.refresh_from_db()
+                self.assertEqual(locality.name, name)
+
+        locality = self.make_locality(name="A" * 256)
+        self.assert_field_error(locality, "name", "max_length")
+
+    def test_names_can_repeat_within_one_waterbody_type(self):
+        locality = self.make_locality(name=self.locality.name, original_id=102)
+        locality.full_clean()
+        locality.save()
+
+        matches = self.pond.localities.filter(name=self.locality.name)
+        self.assertCountEqual(matches, [self.locality, locality])
+
+    def test_multiple_localities_can_omit_original_id(self):
+        first = self.make_locality()
+        second = self.make_locality(name="Prostřední rybník", original_id=None)
+        for locality in (first, second):
+            locality.full_clean()
+            locality.save()
+
+        without_id = self.pond.localities.filter(original_id__isnull=True)
+        self.assertCountEqual(without_id, [first, second])
+
+    def test_zero_is_a_valid_original_id(self):
+        locality = self.make_locality(original_id=0)
+        locality.full_clean()
+        locality.save()
+        locality.refresh_from_db()
+        self.assertEqual(locality.original_id, 0)
+
+    def test_negative_original_id_fails_validation(self):
+        locality = self.make_locality(original_id=-1)
+        self.assert_field_error(locality, "original_id", "min_value")
+
+    def test_database_rejects_negative_original_id(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.make_locality(original_id=-1).save()
+
+    def test_duplicate_original_id_fails_validation(self):
+        locality = self.make_locality(
+            original_id=self.locality.original_id, waterbody_type=self.pool
+        )
+        self.assert_field_error(locality, "original_id", "unique")
+
+    def test_database_rejects_duplicate_original_id(self):
+        locality = self.make_locality(
+            original_id=self.locality.original_id, waterbody_type=self.pool
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            locality.save()
+
+    def test_notes_can_be_saved_and_cleared(self):
+        notes = "Mělká zátoka na severním břehu.\nPřístup po hrázi."
+        locality = self.make_locality(notes=notes)
+        locality.full_clean()
+        locality.save()
+        locality.refresh_from_db()
+        self.assertEqual(locality.notes, notes)
+
+        locality.notes = ""
+        locality.full_clean()
+        locality.save(update_fields=["notes"])
+        locality.refresh_from_db()
+        self.assertEqual(locality.notes, "")
+
+    def test_database_rejects_null_notes(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.make_locality(notes=None).save()
+
+    def test_waterbody_type_is_required(self):
+        locality = self.make_locality(waterbody_type=None)
+        self.assert_field_error(locality, "waterbody_type", "null")
+
+    def test_unknown_waterbody_type_is_rejected(self):
+        locality = self.make_locality()
+        locality.waterbody_type_id = uuid.uuid4()
+        self.assert_field_error(locality, "waterbody_type", "invalid")
+
+    def test_changing_waterbody_type_updates_reverse_relations(self):
+        locality = self.make_locality(original_id=102)
+        locality.save()
+        self.assertCountEqual(self.pond.localities.all(), [self.locality, locality])
+        self.assertFalse(self.pool.localities.exists())
+
+        locality.waterbody_type = self.pool
+        locality.full_clean()
+        locality.save(update_fields=["waterbody_type"])
+
+        self.assertCountEqual(self.pond.localities.all(), [self.locality])
+        self.assertCountEqual(self.pool.localities.all(), [locality])
+
+    def test_waterbody_type_in_use_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError) as error:
+            self.pond.delete()
+        self.assertIn(self.locality, error.exception.protected_objects)
+        self.assertTrue(WaterbodyType.objects.filter(pk=self.pond.pk).exists())
+        self.assertTrue(Locality.objects.filter(pk=self.locality.pk).exists())
+
+    def test_deleting_locality_preserves_waterbody_type(self):
+        self.locality.delete()
+        self.assertTrue(WaterbodyType.objects.filter(pk=self.pond.pk).exists())
+        self.assertFalse(self.pond.localities.exists())
+
+
+# Test the optional locality boundary in S-JTSK / Krovak East North (EPSG:5514).
+# Preserve the polygon and its interior ring when saving and loading it.
+# Spatial queries must exclude the hole and the area outside the polygon.
+#
+# Testy ověřují nepovinnou hranici lokality v S-JTSK / Krovak East North
+# (EPSG:5514). Uložení a načtení musí zachovat polygon i jeho vnitřní prstenec.
+# Prostorový dotaz musí vyloučit body v otvoru i body mimo polygon.
+class LocalityBoundaryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.locality = Locality.objects.create(
+            name="Rybník s ostrovem",
+            waterbody_type=WaterbodyType.objects.create(name="Rybník"),
+        )
+
+    @staticmethod
+    def make_boundary():
+        exterior = (
+            (-745000, -1045000),
+            (-744900, -1045000),
+            (-744900, -1044900),
+            (-745000, -1044900),
+            (-745000, -1045000),
+        )
+        island = (
+            (-744960, -1044960),
+            (-744960, -1044940),
+            (-744940, -1044940),
+            (-744940, -1044960),
+            (-744960, -1044960),
+        )
+        return Polygon(exterior, island, srid=5514)
+
+    def test_boundary_is_polygon_in_s_jtsk(self):
+        field = Locality._meta.get_field("boundary")
+        self.assertIsInstance(field, models.PolygonField)
+        self.assertEqual(field.srid, 5514)
+
+    def test_polygon_round_trip_preserves_geometry_and_srid(self):
+        boundary = self.make_boundary()
+        self.locality.boundary = boundary
+        self.locality.full_clean()
+        self.locality.save(update_fields=["boundary"])
+
+        saved = Locality.objects.get(pk=self.locality.pk)
+        self.assertIsInstance(saved.boundary, Polygon)
+        self.assertEqual(saved.boundary.srid, 5514)
+        self.assertEqual(saved.boundary.num_interior_rings, 1)
+        self.assertTrue(saved.boundary.equals(boundary))
+
+    def test_boundary_can_be_cleared(self):
+        self.locality.boundary = self.make_boundary()
+        self.locality.save(update_fields=["boundary"])
+        self.locality.boundary = None
+        self.locality.full_clean()
+        self.locality.save(update_fields=["boundary"])
+        self.locality.refresh_from_db()
+        self.assertIsNone(self.locality.boundary)
+
+    def test_boundary_form_rejects_other_geometry_types(self):
+        field = Locality._meta.get_field("boundary").formfield()
+        self.assertIsInstance(field.clean(self.make_boundary()), Polygon)
+        point = Point(-744980, -1044980, srid=5514)
+        multipolygon = MultiPolygon(self.make_boundary(), srid=5514)
+        for geometry in (point, multipolygon):
+            with self.subTest(geometry_type=geometry.geom_type):
+                with self.assertRaises(ValidationError):
+                    field.clean(geometry)
+
+    def test_spatial_lookup_excludes_island_and_surroundings(self):
+        self.locality.boundary = self.make_boundary()
+        self.locality.save(update_fields=["boundary"])
+
+        cases = (
+            ("water", Point(-744980, -1044980, srid=5514), True),
+            ("island", Point(-744950, -1044950, srid=5514), False),
+            ("outside", Point(-744850, -1044950, srid=5514), False),
+        )
+        for location, point, expected in cases:
+            with self.subTest(location=location):
+                matches = Locality.objects.filter(
+                    pk=self.locality.pk, boundary__contains=point
+                )
+                self.assertEqual(matches.exists(), expected)
