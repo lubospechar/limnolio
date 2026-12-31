@@ -3,7 +3,7 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.gis.admin import GISModelAdmin
 
 
-from .models import User, GrantProvider, Project, Sampling, Locality, WaterbodyType
+from .models import User, GrantProvider, Project, Sampling, Locality, WaterbodyType, Sample
 
 
 @admin.register(User)
@@ -47,6 +47,18 @@ class WaterbodyTypeAdmin(admin.ModelAdmin):
 @admin.register(Locality)
 class LocalityAdmin(GISModelAdmin):
     list_display = ("name", "waterbody_type", "original_id")
+
+    gis_widget_kwargs = {
+        "attrs": {
+            "default_lon": 15.5,
+            "default_lat": 49.8,
+            "default_zoom": 6.8,
+        }
+    }
+
+@admin.register(Sample)
+class SampleAdmin(GISModelAdmin):
+    list_display = ("original_id", "sampling", "locality", "sampling_site")
 
     gis_widget_kwargs = {
         "attrs": {
