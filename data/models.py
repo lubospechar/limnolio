@@ -140,7 +140,7 @@ class Sample(BaseModel):
     def __str__(self):
         return f"{self.original_id} - {self.sampling_site or self.locality}"
 
-    # Measured parameter and its unit of measurement.
+# Measured parameter and its unit of measurement.
 class Parameter(BaseModel):
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField(blank=True)
@@ -148,3 +148,4 @@ class Parameter(BaseModel):
 
     def __str__(self):
         return f"{self.name} [{self.unit}]" if self.unit else self.name
+
