@@ -183,3 +183,19 @@ class Measurement(BaseModel):
 
     def __str__(self):
         return f"{self.sample} - {self.parameter} {self.operator} {self.value}"
+
+# Saved form selections of individual users.
+class Selection(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="selections",
+    )
+    # Selected form fields, stored under their form field names.
+    data = models.JSONField()
+    name = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name or str(self.id)
+

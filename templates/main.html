@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block menu %}
+<header>
+    <nav>
+        <ul>
+            <li><a href="{% url 'data:list' %}">Data</a></li>
+        </ul>
+    </nav>
+
+    <p>Přihlášený uživatel: {% firstof user.get_full_name user.get_username %}</p>
+
+    <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit">Odhlásit se</button>
+    </form>
+</header>
+{% endblock %}
+

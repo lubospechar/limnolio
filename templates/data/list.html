@@ -1,0 +1,52 @@
+{% extends "main.html" %}
+
+{% block title %}Data{% endblock %}
+
+{% block content %}
+<h1>Data</h1>
+
+<form method="post">
+    {% csrf_token %}
+    {{ form }}
+
+    <button type="submit">Zobrazit</button>
+</form>
+
+<table>
+    <thead>
+        <tr>
+            {% for column in columns %}
+            <th>{{ column }}</th>
+            {% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            {% for value in row %}
+            <td>{{ value }}</td>
+            {% endfor %}
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="{{ columns|length }}">Žádná data.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+{% if is_paginated %}
+<nav aria-label="Stránkování">
+    {% if page_obj.has_previous %}
+    <a href="{% querystring page=page_obj.previous_page_number %}">Předchozí</a>
+    {% endif %}
+
+    <span>Strana {{ page_obj.number }} z {{ paginator.num_pages }}</span>
+
+    {% if page_obj.has_next %}
+    <a href="{% querystring page=page_obj.next_page_number %}">Další</a>
+    {% endif %}
+</nav>
+{% endif %}
+{% endblock %}
+
