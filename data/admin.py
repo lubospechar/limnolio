@@ -3,7 +3,12 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.gis.admin import GISModelAdmin
 
 
-from .models import User, GrantProvider, Project, Sampling, Locality, WaterbodyType, Sample, Parameter
+from .models import User, GrantProvider, Project, Sampling, Locality, WaterbodyType, Sample, Parameter, Measurement
+
+class MeasurementInline(admin.TabularInline):
+    model = Measurement
+    fields = ("parameter", "operator", "value")
+    extra = 0
 
 
 @admin.register(User)
@@ -56,10 +61,15 @@ class LocalityAdmin(GISModelAdmin):
         }
     }
 
+@admin.register(Parameter)
+class ParameterAdmin(admin.ModelAdmin):
+    list_display = ("name", "unit", "description")
+
+
 @admin.register(Sample)
 class SampleAdmin(GISModelAdmin):
     list_display = ("original_id", "sampling", "locality", "sampling_site")
-
+    inlines = (MeasurementInline,)
     gis_widget_kwargs = {
         "attrs": {
             "default_lon": 15.5,
@@ -68,6 +78,6 @@ class SampleAdmin(GISModelAdmin):
         }
     }
 
-@admin.register(Parameter)
-class ParameterAdmin(admin.ModelAdmin):
-    list_display = ("name", "unit", "description")
+
+
+
