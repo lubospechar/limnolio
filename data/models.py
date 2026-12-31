@@ -149,3 +149,37 @@ class Parameter(BaseModel):
     def __str__(self):
         return f"{self.name} [{self.unit}]" if self.unit else self.name
 
+
+# One result per sample and parameter.
+class Measurement(BaseModel):
+    sample = models.ForeignKey(
+        Sample,
+        on_delete=models.PROTECT,
+        related_name="measurements",
+    )
+    parameter = models.ForeignKey(
+        Parameter,
+        on_delete=models.PROTECT,
+        related_name="measurements",
+    )
+    operator = models.CharField(
+        max_length=1,
+        choices=[("=", "="), ("<", "<"), (">", ">")],
+        default="=",
+    )
+    value = models.FloatField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["sample", "parameter"],
+                name="unique_sample_parameter",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(operator__in=["=", "<", ">"]),
+                name="valid_measurement_operator",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.sample} - {self.parameter} {self.operator} {self.value}"
