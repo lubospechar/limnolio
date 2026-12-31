@@ -113,7 +113,6 @@ class Locality(BaseModel):
 
 
 # Sample identification, sampling site and optional coordinates.
-# Identifikace vzorku, odběrové místo a nepovinné souřadnice.
 class Sample(BaseModel):
     original_id = models.PositiveIntegerField(unique=True)
 
@@ -130,7 +129,6 @@ class Sample(BaseModel):
     )
 
     # Keep the full site name as recorded during sampling.
-    # Zachovat celý název odběrového místa zapsaný při odběru.
     sampling_site = models.CharField(max_length=255, blank=True)
 
     point = models.PointField(
