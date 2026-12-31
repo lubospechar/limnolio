@@ -12,7 +12,9 @@ from ..models import Locality, Sample, Sampling, WaterbodyType
 
 
 class SampleModelTests(TestCase):
-    """Check sample identifiers, relationships, descriptions, and coordinates."""
+    """Check sample identifiers, relationships, sampling sites, and coordinates.
+    Ověření identifikátorů vzorků, vazeb, odběrových míst a souřadnic.
+    """
 
     @classmethod
     def setUpTestData(cls):
@@ -61,8 +63,11 @@ class SampleModelTests(TestCase):
         self.assertEqual(sample.pk.version, 4)
         self.assertNotEqual(sample.pk, self.sample.pk)
 
-    def test_str(self):
-        """Display the original ID and locality name separated by a hyphen."""
+    def test_str_with_sampling_site(self):
+        sample = self.make_sample(sampling_site="Horní rybník 1 - Hráz")
+        self.assertEqual(str(sample), "102 - Horní rybník 1 - Hráz")
+
+    def test_str_without_sampling_site(self):
         self.assertEqual(str(self.sample), "101 - Horní rybník")
 
     def test_required_fields(self):
@@ -116,7 +121,7 @@ class SampleModelTests(TestCase):
 
     def test_shared_relations(self):
         """Allow two samples from the same event at the same locality."""
-        sample = self.make_sample()
+        sample = self.make_sample(sampling_site="Horní rybník 1 - Hráz")
         sample.full_clean()
         sample.save()
 
@@ -156,8 +161,8 @@ class SampleModelTests(TestCase):
         self.assertFalse(self.locality.samples.exists())
 
     def test_optional_fields(self):
-        """Allow blank form fields and save a sample without description or point."""
-        for field in ("description", "point"):
+        """Allow blank form fields and save a sample without a sampling site or point."""
+        for field in ("sampling_site", "point"):
             with self.subTest(field=field):
                 self.assertFalse(Sample._meta.get_field(field).formfield().required)
 
@@ -165,23 +170,33 @@ class SampleModelTests(TestCase):
         sample.full_clean()
         sample.save()
         sample.refresh_from_db()
-        self.assertEqual(sample.description, "")
+        self.assertEqual(sample.sampling_site, "")
         self.assertIsNone(sample.point)
 
-    def test_description_length(self):
-        """Preserve 255 Unicode characters and reject a 256th character."""
-        sample = self.make_sample(description="Ž" * 255)
+    def test_full_sampling_site(self):
+        sample = self.make_sample(sampling_site="Horní rybník 1 - Hráz")
         sample.full_clean()
         sample.save()
         sample.refresh_from_db()
-        self.assertEqual(sample.description, "Ž" * 255)
 
-        sample.description = "Ž" * 256
-        self.assert_field_error(sample, "description", "max_length")
+        self.assertEqual(sample.sampling_site, "Horní rybník 1 - Hráz")
+        self.assertEqual(sample.locality, self.locality)
+        self.assertEqual(sample.locality.name, "Horní rybník")
 
-    def test_null_description(self):
-        """Reject SQL NULL in the description column when saving directly."""
-        sample = self.make_sample(description=None)
+    def test_sampling_site_length(self):
+        """Preserve 255 Unicode characters and reject a 256th character."""
+        sample = self.make_sample(sampling_site="Ž" * 255)
+        sample.full_clean()
+        sample.save()
+        sample.refresh_from_db()
+        self.assertEqual(sample.sampling_site, "Ž" * 255)
+
+        sample.sampling_site = "Ž" * 256
+        self.assert_field_error(sample, "sampling_site", "max_length")
+
+    def test_null_sampling_site(self):
+        """Reject SQL NULL in the sampling site column when saving directly."""
+        sample = self.make_sample(sampling_site=None)
         with self.assertRaises(IntegrityError), transaction.atomic():
             sample.save()
 

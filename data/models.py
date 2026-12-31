@@ -112,7 +112,8 @@ class Locality(BaseModel):
         verbose_name_plural = "Localities"
 
 
-# Sample identification and sampling location.
+# Sample identification, sampling site and optional coordinates.
+# Identifikace vzorku, odběrové místo a nepovinné souřadnice.
 class Sample(BaseModel):
     original_id = models.PositiveIntegerField(unique=True)
 
@@ -128,7 +129,9 @@ class Sample(BaseModel):
         related_name="samples",
     )
 
-    description = models.CharField(max_length=255, blank=True)
+    # Keep the full site name as recorded during sampling.
+    # Zachovat celý název odběrového místa zapsaný při odběru.
+    sampling_site = models.CharField(max_length=255, blank=True)
 
     point = models.PointField(
         srid=5514,
@@ -137,4 +140,4 @@ class Sample(BaseModel):
     )
 
     def __str__(self):
-        return f"{self.original_id} - {self.locality}"
+        return f"{self.original_id} - {self.sampling_site or self.locality}"
