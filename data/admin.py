@@ -3,7 +3,7 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.gis.admin import GISModelAdmin
 
 
-from .models import User, GrantProvider, Project, Sampling, Locality, WaterbodyType, Sample
+from .models import User, GrantProvider, Project, Sampling, Locality, WaterbodyType, Sample, Parameter
 
 
 @admin.register(User)
@@ -67,3 +67,7 @@ class SampleAdmin(GISModelAdmin):
             "default_zoom": 6.8,
         }
     }
+
+@admin.register(Parameter)
+class ParameterAdmin(admin.ModelAdmin):
+    list_display = ("name", "unit", "description")
