@@ -55,5 +55,6 @@ class DataForm(forms.Form):
         for parameter in Parameter.objects.order_by("name"):
             self.fields[f"parameter_{parameter.pk}"] = forms.BooleanField(
                 label=str(parameter),
+                label_suffix="",
                 required=False,
             )
