@@ -13,15 +13,9 @@
 </form>
 
 <section>
-    <form method="get">
-        <div>
-            <label for="export_format">Formát souboru</label>
-            <select name="format" id="export_format">
-                <option value="csv">CSV</option>
-                <option value="json">JSON</option>
-                <option value="xlsx">XLSX</option>
-            </select>
-        </div>
+    <form method="get" action="{% url 'data:export' %}">
+        <input type="hidden" name="s" value="{{ request.GET.s }}">
+        {{ export_form }}
 
         <button type="submit">Exportovat</button>
     </form>
