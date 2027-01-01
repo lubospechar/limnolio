@@ -12,6 +12,21 @@
     <button type="submit">Zobrazit</button>
 </form>
 
+<section>
+    <form method="get">
+        <div>
+            <label for="export_format">Formát souboru</label>
+            <select name="format" id="export_format">
+                <option value="csv">CSV</option>
+                <option value="json">JSON</option>
+                <option value="xlsx">XLSX</option>
+            </select>
+        </div>
+
+        <button type="submit">Exportovat</button>
+    </form>
+</section>
+
 <table>
     <thead>
         <tr>
@@ -49,4 +64,3 @@
 </nav>
 {% endif %}
 {% endblock %}
-
