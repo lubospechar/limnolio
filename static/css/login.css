@@ -1,0 +1,14 @@
+main {
+    max-width: 400px;
+    margin: 0 auto;
+    padding: 15vh 20px 40px;
+}
+
+button {
+    width: 100%;
+    margin-top: 4px;
+}
+
+form > .errorlist {
+    margin: 0 0 20px;
+}
