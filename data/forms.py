@@ -58,3 +58,11 @@ class DataForm(forms.Form):
                 label_suffix="",
                 required=False,
             )
+
+
+class ExportForm(forms.Form):
+    format = forms.ChoiceField(
+        label="Formát souboru",
+        choices=[("csv", "CSV"), ("json", "JSON"), ("xlsx", "XLSX")],
+        initial="xlsx",
+    )

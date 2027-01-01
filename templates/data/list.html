@@ -12,6 +12,15 @@
     <button type="submit">Zobrazit</button>
 </form>
 
+<section>
+    <form method="get" action="{% url 'data:export' %}">
+        <input type="hidden" name="s" value="{{ request.GET.s }}">
+        {{ export_form }}
+
+        <button type="submit">Exportovat</button>
+    </form>
+</section>
+
 <table>
     <thead>
         <tr>
@@ -49,4 +58,3 @@
 </nav>
 {% endif %}
 {% endblock %}
-
