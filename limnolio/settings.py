@@ -152,6 +152,7 @@ MAILERS = {
 # Static files
 STATIC_URL = config("STATIC_URL")
 STATIC_ROOT = config("STATIC_ROOT")
+STATICFILES_DIRS = [BASE_DIR / "static"]
 
 # Media files
 MEDIA_URL = config("MEDIA_URL")
